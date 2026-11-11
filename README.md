@@ -16,7 +16,7 @@ Android trivia and games app built with **Kotlin** and **Jetpack Compose** on a 
 - **Global chat** — a public chat (messages up to 50 characters) on the Realtime Database
 - **Groups** — create a group (it costs credits), join one or leave it; a group has a leader and up to 50 members
 - **News** — announcements published from the Firebase console
-- **Profile** — nickname and profile photo (Photo Picker, stored in Cloud Storage); sign in with email and password or Google
+- **Profile** — nickname and profile photo (Photo Picker, stored in Cloud Storage); sign in with email and password or Google; delete your account from Settings ([what is deleted](docs/account-deletion.html))
 - **Survey** — a usability survey published to Firestore from Settings
 - **Guide / onboarding**, **settings** (sound, music, game language, ...) and a thin offline banner: saved questions and games keep working without a connection
 - **Audio feedback** — sound effects and background music
@@ -121,6 +121,7 @@ git push origin v1.1.0
 
 Secrets, one-time setup and details: **[docs/DISTRIBUTION.md](docs/DISTRIBUTION.md)**.
 Firebase apps, security rules and how to test and deploy them: **[docs/FIREBASE.md](docs/FIREBASE.md)**.
+Deleting an account (in the app, or by email without it): **[docs/account-deletion.html](docs/account-deletion.html)**.
 
 ---
 
