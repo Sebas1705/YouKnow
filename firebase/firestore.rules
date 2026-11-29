@@ -94,7 +94,10 @@ service cloud.firestore {
       match /events/{total} {
         allow read: if isOwner(uid);
         allow create: if isOwner(uid) && validEvent(uid, total, request.resource.data);
-        allow update, delete: if false;
+        allow update: if false;
+        // Only once the account is gone (no profile any more, see accountDeleted), so a live
+        // account can't clear its events to reach the same totals again.
+        allow delete: if accountDeleted(uid);
 
         function validEvent(uid, total, event) {
           let before = get(/databases/$(database)/documents/users/$(uid)).data;
@@ -136,7 +139,16 @@ service cloud.firestore {
           && request.resource.data.at == request.time
           && date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
           && getAfter(/databases/$(database)/documents/users/$(uid)).data.points > get(/databases/$(database)/documents/users/$(uid)).data.points;
-        allow update, delete: if false;
+        allow update: if false;
+        // Same as events: only after the profile is deleted, so a live account can't replay a day.
+        allow delete: if accountDeleted(uid);
+      }
+
+      // The owner's profile is already deleted: account deletion removes it first and then these
+      // leftovers. Replays stay closed: a new profile starts at 0 points, so it earns nothing it
+      // had not earned before, and no event or completion can be deleted while the profile exists.
+      function accountDeleted(uid) {
+        return isOwner(uid) && !exists(/databases/$(database)/documents/users/$(uid));
       }
 
       // yyyy-MM-dd in UTC, like the app's daily challenge ids.

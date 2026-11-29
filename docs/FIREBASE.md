@@ -35,7 +35,7 @@ After adding or removing an app or a SHA, run `scripts/refresh-google-services.s
 | Service | File | Model |
 |---|---|---|
 | Firestore | `firebase/firestore.rules` | `users/{uid}` read by signed-in users, so it holds nothing private (the email stays in Firebase Auth); written only by the owner, every field type checked, created at 0 points and 1000 credits, points and credits changed only through a round event (see below); `news` read-only; `surveys/{uid}` one per author; `dailyChallenges/{date}` created once by a verified account for the current UTC day (±1 for clock skew), full shape checked, at most 5 questions of 2 to 4 answers, immutable |
-| Realtime Database | `firebase/database.rules.json` | `chat-global-youknow`: messages keyed `<uid>-<time>`, created and deleted only by their author (text ≤ 50 chars); `groups-youknow`: created/deleted by the leader (`<name>-<leaderUid>`), `members` rewritten by the leader, or by a member joining (appended) or leaving (only their uid removed), at most 50 |
+| Realtime Database | `firebase/database.rules.json` | `chat-global-youknow`: messages keyed `<uid>-<time>`, created and deleted only by their author (text ≤ 50 chars); `groups-youknow`: created/deleted by the leader (`<name>-<leaderUid>`), `members` rewritten by the leader, or by a member joining (appended, once: no duplicates) or leaving (only their uid removed), at most 50 |
 | Storage | `firebase/storage.rules` | closed: the app stores no files |
 
 Everything else is denied, and nothing is readable without signing in.
@@ -50,7 +50,7 @@ to `users/{uid}`:
 | A profile is created with 0 points and 1000 credits | `users/{uid}` create |
 | Points never decrease; credits only decrease on their own (the app spends 2000 on a group) | `users/{uid}` update |
 | Points or credits go up only in the same batch as an event `users/{uid}/events/{total}`, `{total}` being the points after the round | `users/{uid}` update, `events` create |
-| The event states what was earned (`kind`, `points`, `credits`, `at` = server time) and the profile gains exactly that; events can't be edited or deleted, so each total is reached once | `events` |
+| The event states what was earned (`kind`, `points`, `credits`, `at` = server time) and the profile gains exactly that; events can't be edited, and can only be deleted by their owner once the profile no longer exists (account deletion), so each total is reached once | `events` |
 | At most 10000 points per round; credits at most a tenth of the points; totals under 10 000 000 points and 1 000 000 credits | `events` |
 | Rounds at least 10 seconds apart (the previous event, `events/{points before}`, must be older) | `users/{uid}` update |
 | A daily round (`kind: daily`) is at most 100 points, for today or yesterday (UTC), for a published `dailyChallenges/{date}`, and creates `users/{uid}/dailyCompletions/{date}` in the same batch; that document is created once, so a day pays once | `events`, `dailyCompletions` |

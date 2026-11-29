@@ -304,6 +304,74 @@ describe("Firestore daily challenge completions", () => {
   });
 });
 
+describe("Firestore account deletion leftovers", () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const seedAll = () =>
+    seed(async (c) => {
+      const db = c.firestore();
+      await setDoc(doc(db, "dailyChallenges", today), { date: today, questions: [] });
+      await setDoc(doc(db, "users", alice), user({ points: 40 }));
+      await setDoc(doc(db, "users", alice, "events", "40"), { kind: "daily", points: 40, credits: 0, at: Timestamp.now(), date: today });
+      await setDoc(doc(db, "users", alice, "dailyCompletions", today), { date: today, at: Timestamp.now() });
+    });
+  const dropProfile = () => seed((c) => deleteDoc(doc(c.firestore(), "users", alice)));
+
+  test("while the profile exists, events and completions cannot be deleted", async () => {
+    await seedAll();
+    const db = as(alice).firestore();
+    await assertFails(deleteDoc(doc(db, "users", alice, "events", "40")));
+    await assertFails(deleteDoc(doc(db, "users", alice, "dailyCompletions", today)));
+  });
+
+  test("the owner deletes events and completions once the profile is gone", async () => {
+    await seedAll();
+    await dropProfile();
+    const db = as(alice).firestore();
+    await assertSucceeds(deleteDoc(doc(db, "users", alice, "events", "40")));
+    await assertSucceeds(deleteDoc(doc(db, "users", alice, "dailyCompletions", today)));
+  });
+
+  test("the profile and its leftovers cannot go in the same batch", async () => {
+    await seedAll();
+    const db = as(alice).firestore();
+    const batch = writeBatch(db);
+    batch.delete(doc(db, "users", alice));
+    batch.delete(doc(db, "users", alice, "events", "40"));
+    await assertFails(batch.commit()); // exists() sees the profile as it was before the batch
+  });
+
+  test("other users and signed-out clients cannot delete someone else's leftovers", async () => {
+    await seedAll();
+    await dropProfile();
+    await assertFails(deleteDoc(doc(as(bob).firestore(), "users", alice, "events", "40")));
+    await assertFails(deleteDoc(doc(as(bob).firestore(), "users", alice, "dailyCompletions", today)));
+    await assertFails(deleteDoc(doc(as(null).firestore(), "users", alice, "events", "40")));
+  });
+
+  test("a deleted account cannot edit leftovers or add events or completions without a profile", async () => {
+    await seedAll();
+    await dropProfile();
+    const db = as(alice).firestore();
+    await assertFails(updateDoc(doc(db, "users", alice, "events", "40"), { points: 10000 }));
+    await assertFails(setDoc(doc(db, "users", alice, "events", "99"), { kind: "game", points: 59, credits: 0, at: serverTimestamp() }));
+    await assertFails(setDoc(doc(db, "users", alice, "dailyCompletions", "2000-01-01"), { date: "2000-01-01", at: serverTimestamp() }));
+  });
+
+  test("deleting the account does not reopen replays: a new profile starts from 0 and the day pays once", async () => {
+    await seedAll();
+    await dropProfile();
+    const db = as(alice).firestore();
+    await assertSucceeds(deleteDoc(doc(db, "users", alice, "events", "40")));
+    await assertSucceeds(deleteDoc(doc(db, "users", alice, "dailyCompletions", today)));
+    await assertFails(setDoc(doc(db, "users", alice), user({ points: 40 }))); // no carrying the score over
+    await assertSucceeds(setDoc(doc(db, "users", alice), user()));
+    await assertSucceeds(earn(db, alice, { points: 40, kind: "daily", date: today })); // a fresh profile
+    await seedEvent(alice, 40, longAgo());
+    await assertFails(earn(db, alice, { points: 40, kind: "daily", date: today })); // the day is spent again
+    await assertFails(deleteDoc(doc(db, "users", alice, "dailyCompletions", today))); // and cannot be cleared
+  });
+});
+
 describe("Firestore news and surveys", () => {
   test("news are read-only", async () => {
     await seed((c) => setDoc(doc(c.firestore(), "news", "n1"), { title_es: "t" }));
@@ -548,6 +616,30 @@ describe("Realtime Database groups", () => {
     await assertFails(set(members(db), [bob, alice])); // replaces carol
     await assertFails(set(members(db), [alice])); // replaces everyone
     await assertSucceeds(set(members(db), [bob, "carol", alice]));
+  });
+
+  test("a member cannot join a second time, at the end or in the middle", async () => {
+    await seedTeam([bob, alice, "carol"]);
+    const db = as(alice).database();
+    await assertFails(set(members(db), [bob, alice, "carol", alice])); // again at the end
+    await assertFails(set(members(db), [bob, alice, alice, "carol"])); // inserted next to themself
+    await assertFails(set(members(db), [bob, alice, "carol", "dave", alice])); // two writes in one
+    await seedTeam([bob, alice]);
+    await assertFails(set(members(db), [bob, alice, alice])); // duplicate right after themself
+    await assertFails(update(ref(db, team), { members: [bob, alice, alice] }));
+    await seedTeam([bob]);
+    await assertSucceeds(set(members(db), [bob, alice])); // the first join still works
+  });
+
+  test("leaving removes exactly the caller, a non-member cannot 'leave', and a leaver can join again", async () => {
+    await seedTeam([bob, alice, "carol"]);
+    await assertFails(set(members(as("mallory").database()), [bob, alice])); // not a member: takes carol out
+    await assertFails(set(members(as("mallory").database()), [bob, alice, "carol"])); // not a member: no change
+    const db = as(alice).database();
+    await assertSucceeds(set(members(db), [bob, "carol"])); // alice leaves
+    await assertFails(set(members(db), [bob])); // alice is no longer a member: cannot take carol out
+    await assertSucceeds(set(members(db), [bob, "carol", alice])); // and can join again, once
+    await assertFails(set(members(db), [bob, "carol", alice, alice]));
   });
 
   test("a member leaves only themself, the rest keep their order", async () => {
