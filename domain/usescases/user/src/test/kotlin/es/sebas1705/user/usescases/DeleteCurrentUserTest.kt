@@ -67,7 +67,9 @@ class DeleteCurrentUserTest {
         whenever(realtime.removeMessagesOf(UID)).thenReturn(ok())
         whenever(storage.deleteProfilePhoto(UID)).thenReturn(ok())
         whenever(database.deleteSurvey(UID)).thenReturn(1)
+        whenever(firestore.deleteSurvey(UID)).thenReturn(ok())
         whenever(firestore.deleteDataUser(UID)).thenReturn(ok())
+        whenever(firestore.deleteRoundHistoryOfUser(UID)).thenReturn(ok())
         whenever(auth.deleteCurrentUser()).thenReturn(ok())
     }
 
@@ -81,7 +83,9 @@ class DeleteCurrentUserTest {
             verify(realtime).removeMessagesOf(UID)
             verify(storage).deleteProfilePhoto(UID)
             verify(database).deleteSurvey(UID)
+            verify(firestore).deleteSurvey(UID)
             verify(firestore).deleteDataUser(UID)
+            verify(firestore).deleteRoundHistoryOfUser(UID)
             verify(auth).deleteCurrentUser()
         }
     }
@@ -126,6 +130,19 @@ class DeleteCurrentUserTest {
         assertEquals(DeleteAccountResult.Success, useCase())
 
         verify(realtime).changeMembersToGroup(GROUP_ID, listOf("uid-2", "uid-3"))
+        verify(realtime, never()).removeGroup(any())
+    }
+
+    @Test
+    fun `leaving removes exactly one entry of the caller and keeps everyone else as they were`() = runTest {
+        // A list with the caller twice (or another uid twice) is not tidied up: the rules only let
+        // a member leave by dropping their own entry, so the rest must stay as it was.
+        whenever(realtime.getGroup(GROUP_ID))
+            .thenReturn(value<GroupJson?>(GroupJson("", listOf("uid-2", "uid-2", UID, "uid-3", UID))))
+
+        assertEquals(DeleteAccountResult.Success, useCase())
+
+        verify(realtime).changeMembersToGroup(GROUP_ID, listOf("uid-2", "uid-2", "uid-3", UID))
         verify(realtime, never()).removeGroup(any())
     }
 
@@ -216,10 +233,45 @@ class DeleteCurrentUserTest {
     }
 
     @Test
+    fun `a failure deleting the published survey stops before the profile`() = runTest {
+        whenever(firestore.deleteSurvey(UID)).thenReturn(failure(message = "survey"))
+
+        assertEquals(DeleteAccountResult.Failed("survey", dataDeleted = false), useCase())
+
+        verify(firestore, never()).deleteDataUser(any())
+        verify(firestore, never()).deleteRoundHistoryOfUser(any())
+        verify(auth, never()).deleteCurrentUser()
+    }
+
+    @Test
+    fun `the round history goes after the profile, and a failure there keeps the account`() = runTest {
+        whenever(firestore.deleteRoundHistoryOfUser(UID)).thenReturn(failure(message = "history"))
+
+        assertEquals(DeleteAccountResult.Failed("history", dataDeleted = false), useCase())
+
+        inOrder(firestore) {
+            verify(firestore).deleteDataUser(UID)
+            verify(firestore).deleteRoundHistoryOfUser(UID)
+        }
+        verify(auth, never()).deleteCurrentUser()
+    }
+
+    @Test
+    fun `rules that do not cover the round history do not trap the account`() = runTest {
+        whenever(firestore.deleteRoundHistoryOfUser(UID)).thenReturn(failure(ErrorDataType.FORBIDDEN, "denied"))
+
+        assertEquals(DeleteAccountResult.Success, useCase())
+
+        verify(auth).deleteCurrentUser()
+    }
+
+    @Test
     fun `a failure deleting the profile keeps the account`() = runTest {
         whenever(firestore.deleteDataUser(UID)).thenReturn(failure(message = "firestore"))
 
         assertEquals(DeleteAccountResult.Failed("firestore", dataDeleted = false), useCase())
+
+        verify(firestore, never()).deleteRoundHistoryOfUser(any())
 
         verify(auth, never()).deleteCurrentUser()
     }

@@ -165,11 +165,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // surveys/{uid}: one survey per user, keyed by the author's uid.
+    // surveys/{uid}: one survey per user, keyed by the author's uid. It holds the author's nickname,
+    // age and profession, so its author can delete it (account deletion does).
     match /surveys/{uid} {
       allow read: if signedIn();
       allow create, update: if isOwner(uid) && request.resource.data.authorFirebaseId == uid;
-      allow delete: if false;
+      allow delete: if isOwner(uid);
     }
 
     // dailyChallenges/{date}: one shared quiz round per UTC day (yyyy-MM-dd), published by

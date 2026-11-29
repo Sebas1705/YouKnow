@@ -34,7 +34,7 @@ After adding or removing an app or a SHA, run `scripts/refresh-google-services.s
 
 | Service | File | Model |
 |---|---|---|
-| Firestore | `firebase/firestore.rules` | `users/{uid}` read by signed-in users, so it holds nothing private (the email stays in Firebase Auth); written only by the owner, every field type checked, created at 0 points and 1000 credits, points and credits changed only through a round event (see below); `news` read-only; `surveys/{uid}` one per author; `dailyChallenges/{date}` created once by a verified account for the current UTC day (±1 for clock skew), full shape checked, at most 5 questions of 2 to 4 answers, immutable |
+| Firestore | `firebase/firestore.rules` | `users/{uid}` read by signed-in users, so it holds nothing private (the email stays in Firebase Auth); written only by the owner, every field type checked, created at 0 points and 1000 credits, points and credits changed only through a round event (see below); `news` read-only; `surveys/{uid}` one per author, deletable by its author; `dailyChallenges/{date}` created once by a verified account for the current UTC day (±1 for clock skew), full shape checked, at most 5 questions of 2 to 4 answers, immutable |
 | Realtime Database | `firebase/database.rules.json` | `chat-global-youknow`: messages keyed `<uid>-<time>`, created and deleted only by their author (text ≤ 50 chars); `groups-youknow`: created/deleted by the leader (`<name>-<leaderUid>`), `members` rewritten by the leader, or by a member joining (appended, once: no duplicates) or leaving (only their uid removed), at most 50 |
 | Storage | `firebase/storage.rules` | closed: the app stores no files |
 
@@ -155,28 +155,30 @@ safe):
 | 2 | Delete the user's chat messages in `chat-global-youknow` (key range query on the `<uid>-` prefix, one multi-path update) | any signed-in client may delete a message |
 | 3 | Delete `profile_photos/<uid>` in Storage (a user with no photo is not an error) | owner may delete |
 | 4 | Delete the usability survey cached on the device (Room `survey_table`) | none |
-| 5 | Delete `users/<uid>` in Firestore | owner may delete |
-| 6 | Delete the Firebase Authentication user | none (the rules need the session in 1 to 5, so it goes last) |
+| 5 | Delete `surveys/<uid>` in Firestore (nickname, age, profession, ratings; deleting a missing one succeeds) | owner may delete |
+| 6 | Delete `users/<uid>` in Firestore | owner may delete |
+| 7 | Delete the round history, `users/<uid>/events` and `users/<uid>/dailyCompletions` (a listing, then batches of 400 deletes) | owner may delete them only once `users/<uid>` no longer exists, hence after step 6; a rules rejection is skipped so that rules without that clause cannot trap the account |
+| 8 | Delete the Firebase Authentication user | none (the rules need the session in 1 to 7, so it goes last) |
 
-The group id is read from `users/<uid>` (step 1), which is why that document goes after it. If step 6
-fails after 1 to 5 (offline, or Firebase still wants a recent sign-in), the data is gone and the
+The group id is read from `users/<uid>` (step 1), which is why that document goes after it. Leaving
+the group removes exactly one entry, the caller's own, because that is all the rules allow a member
+to do. If step 8
+fails after 1 to 7 (offline, or Firebase still wants a recent sign-in), the data is gone and the
 account is not: the dialog says so and confirming again re-authenticates and finishes.
 
 What is **kept**, and why (also stated in `docs/account-deletion.html`):
 
-- **`surveys/<uid>`** (nickname, age, profession, ratings): the rules say `allow delete: if false`, so
-  a client cannot delete it. Removing it needs a console/admin action, on request. Allowing the owner
-  to delete it is a one-line rules change (`allow delete: if isOwner(uid)`) plus a delete call in
-  `DeleteCurrentUser`.
 - **A leader's uid in the group id**: if the leader deletes the account while others remain, the group
   stays (a group is never dissolved under its members) and its key keeps the uid, a random Firebase
   id, until the last member leaves and the empty group is deleted.
 - **Analytics and Crashlytics** data, kept under Google's retention; and the device preferences
   (volume, contrast, language) and downloaded questions, which are not part of the account.
 
-Rollout: deploy the rules before the app release as usual. This feature adds no rule changes: it only
-uses deletes the current rules already allow. It does depend on the owner being able to delete
-`users/<uid>`; if that rule changes, step 5 must keep working.
+Rollout: deploy the rules before the app release as usual. Step 5 needs `surveys/{uid}` to allow
+`delete: if isOwner(uid)` (it was `if false`), and step 7 needs the `events` and `dailyCompletions`
+delete clause of the points rules (`!exists(users/<uid>)`). Without the first, the deletion fails at
+step 5 for everyone; without the second it skips step 7 and leaves the history orphaned. Step 6 needs
+the owner to be able to delete `users/<uid>`.
 
 Without the app, deletion is requested by email (contact in `SECURITY.md`), as written on
 `docs/account-deletion.html`. That page is plain static HTML in `docs/`; it becomes public when

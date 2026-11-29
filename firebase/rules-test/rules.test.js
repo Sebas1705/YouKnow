@@ -386,7 +386,15 @@ describe("Firestore news and surveys", () => {
     await assertSucceeds(getDocs(collection(db, "surveys")));
     await assertFails(setDoc(doc(db, "surveys", bob), { authorFirebaseId: bob }));
     await assertFails(setDoc(doc(db, "surveys", alice), { authorFirebaseId: bob }));
-    await assertFails(deleteDoc(doc(db, "surveys", alice)));
+  });
+
+  test("only the author deletes their survey, and deleting one that is not there is fine", async () => {
+    await seed((c) => setDoc(doc(c.firestore(), "surveys", alice), { authorFirebaseId: alice, authorNickName: "alice", authorAge: 30, profession: "dev" }));
+    await assertFails(deleteDoc(doc(as(bob).firestore(), "surveys", alice)));
+    await assertFails(deleteDoc(doc(as(null).firestore(), "surveys", alice)));
+    await assertSucceeds(deleteDoc(doc(as(alice).firestore(), "surveys", alice)));
+    assert.equal((await getDoc(doc(as(alice).firestore(), "surveys", alice))).exists(), false);
+    await assertSucceeds(deleteDoc(doc(as(alice).firestore(), "surveys", alice))); // a retry
   });
 
   test("anything else is denied", async () => {

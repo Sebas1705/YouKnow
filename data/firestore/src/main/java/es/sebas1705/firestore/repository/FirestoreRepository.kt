@@ -35,6 +35,7 @@ class FirestoreRepository @Inject constructor(
     fun getUserByNickname(nickname: String): DataFlow<Pair<UserDocument, String>> = userDataSource.getUserByNickname(nickname)
     fun getUserGroupId(firebaseId: String): DataFlow<String?> = userDataSource.getUserGroupId(firebaseId)
     fun deleteDataUser(firebaseId: String): DataEmptyFlow = userDataSource.deleteDataUser(firebaseId)
+    fun deleteRoundHistoryOfUser(firebaseId: String): DataEmptyFlow = userDataSource.deleteRoundHistoryOfUser(firebaseId)
     fun setUserListener(firebaseId: String, onDataChange: (UserDocument) -> Unit) = userDataSource.setUserListener(firebaseId, onDataChange)
     fun removeUserListener() = userDataSource.removeUserListener()
 
@@ -42,6 +43,7 @@ class FirestoreRepository @Inject constructor(
     fun publicNewSurvey(surveyDocument: SurveyDocument): DataEmptyFlow = surveyDataSource.publicNewSurvey(surveyDocument)
     fun getSurvey(firebaseId: String): DataFlow<SurveyDocument> = surveyDataSource.getSurvey(firebaseId)
     fun getSurveys(): DataFlow<List<SurveyDocument>> = surveyDataSource.getSurveys()
+    fun deleteSurvey(firebaseId: String): DataEmptyFlow = surveyDataSource.deleteSurvey(firebaseId)
 
     // News operations
     fun getNews(): DataFlow<List<NewDocument>> = newDataSource.getNews()

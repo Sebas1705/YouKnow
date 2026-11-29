@@ -79,7 +79,7 @@ class SettingsViewModelDeleteAccountTest {
             setGroupToUser = mock(),
             removeGroupToUser = mock(),
             addCreditsToUser = mock(),
-            addPointsToUser = mock(),
+            addRoundRewards = mock(),
             changePhotoToUser = mock(),
             changeNicknameToUser = mock(),
             deleteDataUser = mock(),

@@ -53,17 +53,22 @@ sealed interface DeleteAccountResult {
  * 2. Delete the chat messages the user wrote (`chat-global-youknow`, keys `<uid>-<time>`).
  * 3. Delete the profile photo in Cloud Storage (`profile_photos/<uid>`), if any.
  * 4. Delete the usability survey stored on this device (Room).
- * 5. Delete the profile document (`users/<uid>`). It goes last among the data, because the group is
- *    found through it: a retry after a failure in an earlier step still knows the group.
- * 6. Delete the Firebase Authentication account. It goes after all the data because the security
+ * 5. Delete the published usability survey (`surveys/<uid>`: nickname, age, profession and the
+ *    answers).
+ * 6. Delete the profile document (`users/<uid>`). The group is found through it, so it goes after
+ *    the group step: a retry after a failure in an earlier step still knows the group.
+ * 7. Delete the round history under the profile (`users/<uid>/events` and
+ *    `users/<uid>/dailyCompletions`). The security rules only allow it once the profile is gone,
+ *    hence the order. A rules rejection is skipped, not retried: it means the deployed rules do not
+ *    cover the history (yet), and failing there would trap the account forever.
+ * 8. Delete the Firebase Authentication account. It goes after all the data because the security
  *    rules need a signed-in user to allow the deletes above.
  *
- * What is NOT deleted: the published survey (`surveys/<uid>`), because the Firestore rules do not
- * let a client delete it, and the user's preferences on the device (volume, contrast, language),
- * which are not part of the account. See `docs/account-deletion.html`.
+ * What is NOT deleted: the user's preferences on the device (volume, contrast, language), which are
+ * not part of the account. See `docs/account-deletion.html`.
  *
  * Re-authenticate (`ReauthenticateWithPassword` or `ReauthenticateWithGoogle`) immediately before
- * calling this: Firebase refuses step 6 for a sign-in that is not recent, and by then the data is
+ * calling this: Firebase refuses step 8 for a sign-in that is not recent, and by then the data is
  * already gone ([DeleteAccountResult.RecentLoginRequired]).
  *
  * @property authenticationRepository [IAuthenticationRepository]: repository to delete the account
@@ -103,7 +108,9 @@ class DeleteCurrentUser(
             ?: failureOf(realtimeRepository.removeMessagesOf(uid))
             ?: failureOf(storageRepository.deleteProfilePhoto(uid))
             ?: deleteLocalSurvey(uid)
+            ?: failureOf(firestoreRepository.deleteSurvey(uid))
             ?: failureOf(firestoreRepository.deleteDataUser(uid))
+            ?: deleteRoundHistory(uid)
 
     private suspend fun leaveGroup(uid: String): String? {
         val groupId = when (val response = firestoreRepository.getUserGroupId(uid).awaitResult()) {
@@ -116,11 +123,20 @@ class DeleteCurrentUser(
             is DataState.Success -> response.data ?: return null // the group is already gone
             else -> return null
         }
-        val remaining = group.members.filterNot { it == uid }
-        if (uid in group.members) {
+        // Exactly the caller's own entry goes, the others keep their place and count: the rules let
+        // a member leave only that way.
+        val position = group.members.indexOf(uid)
+        val remaining = group.members.toMutableList().also { if (position >= 0) it.removeAt(position) }
+        if (position >= 0) {
             failureOf(realtimeRepository.changeMembersToGroup(groupId, remaining))?.let { return it }
         }
         return if (remaining.isEmpty()) failureOf(realtimeRepository.removeGroup(groupId)) else null
+    }
+
+    /** The history is skipped, not failed, when the rules reject it: see step 7 of [DeleteCurrentUser]. */
+    private suspend fun deleteRoundHistory(uid: String): String? {
+        val response = firestoreRepository.deleteRoundHistoryOfUser(uid).awaitResult()
+        return if (response is DataState.Error && response.type != ErrorDataType.FORBIDDEN) response.message else null
     }
 
     private suspend fun deleteLocalSurvey(uid: String): String? = try {

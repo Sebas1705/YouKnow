@@ -1,7 +1,10 @@
 package es.sebas1705.firestore.datasources
 
 import com.google.firebase.firestore.FieldValue
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.ListenerRegistration
 import es.sebas1705.analytics.datasources.LogEventDataSource
 import es.sebas1705.common.classes.TaskFlow
@@ -365,6 +368,46 @@ class UserDocumentFirestoreDataSource @Inject constructor(
         onSuccessListener = { DataState.EmptySuccess }
     )
 
+    /**
+     * Delete the round history of a user: the documents of `users/{uid}/events` and
+     * `users/{uid}/dailyCompletions`. Deleting a document does not delete its subcollections, so
+     * they outlive the profile; the security rules only let their owner delete them once the
+     * profile is gone, so run this after [deleteDataUser]. A user with no history succeeds.
+     *
+     * A rules rejection comes back as [ErrorDataType.FORBIDDEN]: it means the deployed rules do not
+     * cover these collections (yet), which callers may tolerate.
+     *
+     * @param firebaseId [String]: Id of the user to delete the history of
+     *
+     * @return [DataEmptyFlow]: Flow with the response of the operation
+     *
+     * @since 1.6.0
+     */
+    fun deleteRoundHistoryOfUser(
+        firebaseId: String
+    ): DataEmptyFlow = taskFlow.taskFlowProducer(
+        taskAction = {
+            val user = usersReference.document(firebaseId)
+            Tasks.whenAllSuccess<QuerySnapshot>(
+                user.collection(SettingsFS.EVENTS_COLLECTION_NAME).get(),
+                user.collection(SettingsFS.DAILY_COMPLETIONS_COLLECTION_NAME).get()
+            ).continueWithTask { listing ->
+                // A batch holds up to 500 writes.
+                val batches = listing.result
+                    .flatMap { snapshot -> snapshot.documents.map { it.reference } }
+                    .chunked(DELETE_BATCH_SIZE)
+                    .map { chunk -> firestore.batch().apply { chunk.forEach(::delete) }.commit() }
+                Tasks.whenAll(batches)
+            }
+        },
+        onSuccessListener = { DataState.EmptySuccess },
+        failureType = { exception ->
+            if ((exception as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED)
+                ErrorDataType.FORBIDDEN
+            else ErrorDataType.BAD_REQUEST
+        }
+    )
+
     //Listeners:
     /**
      * Set a listener to get the user data
@@ -404,3 +447,6 @@ class UserDocumentFirestoreDataSource @Inject constructor(
         logEventDataSource.logError(this.javaClass.kotlin, message)
     }
 }
+
+/** Writes per batch when deleting a history: Firestore allows 500 per batch. */
+private const val DELETE_BATCH_SIZE = 400

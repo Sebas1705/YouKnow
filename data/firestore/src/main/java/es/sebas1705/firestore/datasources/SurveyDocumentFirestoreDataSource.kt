@@ -100,6 +100,22 @@ class SurveyDocumentFirestoreDataSource @Inject constructor(
         }
     )
 
+    /**
+     * Delete the Survey of a user. Deleting one that does not exist succeeds too.
+     *
+     * @param firebaseId [String]: Id of the author of the Survey to delete
+     *
+     * @return [DataEmptyFlow]: Flow with the response of the operation
+     *
+     * @since 1.6.0
+     */
+    fun deleteSurvey(
+        firebaseId: String
+    ): DataEmptyFlow = taskFlow.taskFlowProducer(
+        taskAction = { surveysReference.document(firebaseId).delete() },
+        onSuccessListener = { DataState.EmptySuccess }
+    )
+
     //Privates:
     private fun logMalformed(message: String) {
         logE(message)

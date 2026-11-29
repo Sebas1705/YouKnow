@@ -62,6 +62,7 @@ Replication notes:
    `Failed(dataDeleted = true)` mean the data is gone and only the account is left, so the screen
    keeps the dialog open and the same confirm button retries; every step tolerates having been done.
 3. Order matters: the group is found through `users/{uid}`, so that document is deleted after the
-   group step and before the Auth user.
+   group step; the round history (`events`, `dailyCompletions`) only after the profile, which is what
+   the rules require; and the Auth user last. Leaving a group removes exactly the caller's own entry.
 4. Navigation is a state flag (`accountDeleted`) consumed by the screen, never a callback from the
    ViewModel.
