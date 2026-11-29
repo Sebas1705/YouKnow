@@ -34,7 +34,7 @@ After adding or removing an app or a SHA, run `scripts/refresh-google-services.s
 
 | Service | File | Model |
 |---|---|---|
-| Firestore | `firebase/firestore.rules` | `users/{uid}` read by signed-in users, so it holds nothing private (the email stays in Firebase Auth); written only by the owner, every field type checked, created at 0 points and 1000 credits, points and credits changed only through a round event (see below); `news` read-only; `surveys/{uid}` one per author; `dailyChallenges/{date}` created once by a verified account for the current UTC day (±1 for clock skew), full shape checked, at most 5 questions of 2 to 4 answers, immutable |
+| Firestore | `firebase/firestore.rules` | `users/{uid}` read by signed-in users, so it holds nothing private (the email stays in Firebase Auth); written only by the owner, every field type checked, created at 0 points and 1000 credits, points and credits changed only through a round event (see below); `news` read-only; `surveys/{uid}` one per author, deletable by its author; `dailyChallenges/{date}` created once by a verified account for the current UTC day (±1 for clock skew), full shape checked, at most 5 questions of 2 to 4 answers, immutable |
 | Realtime Database | `firebase/database.rules.json` | `chat-global-youknow`: messages keyed `<uid>-<time>`, created and deleted only by their author (text ≤ 50 chars); `groups-youknow`: created/deleted by the leader (`<name>-<leaderUid>`), `members` rewritten by the leader, or by a member joining (appended, once: no duplicates) or leaving (only their uid removed), at most 50 |
 | Storage | `firebase/storage.rules` | closed: the app stores no files |
 
@@ -140,6 +140,51 @@ review in the console: `users/` ids are uids, so keep that output private. Runni
 
 Indexes (`firebase/firestore.indexes.json`) are deployed with `--only firestore:indexes`; the app
 only runs single-field queries, which need no composite index.
+
+## Account deletion
+
+Settings → **Delete account** deletes the signed-in user's account and what the app stores about them
+(`DeleteCurrentUser`, `docs/ai/FLOW_CATALOG.md` Flow 4). The user confirms, then re-authenticates
+(password, or the Google account picker; Firebase refuses to delete a stale sign-in), then the steps
+run in this order and stop at the first failure (every one tolerates being repeated, so retrying is
+safe):
+
+| # | Step | Needs from the rules |
+|---|---|---|
+| 1 | Leave the group in `groups-youknow/<name>-<leaderUid>`: remove the uid from `members`; delete the group only when no member is left | `members` is writable by any signed-in user; the group is deletable by its leader or once it has no members |
+| 2 | Delete the user's chat messages in `chat-global-youknow` (key range query on the `<uid>-` prefix, one multi-path update) | any signed-in client may delete a message |
+| 3 | Delete `profile_photos/<uid>` in Storage (a user with no photo is not an error) | owner may delete |
+| 4 | Delete the usability survey cached on the device (Room `survey_table`) | none |
+| 5 | Delete `surveys/<uid>` in Firestore (nickname, age, profession, ratings; deleting a missing one succeeds) | owner may delete |
+| 6 | Delete `users/<uid>` in Firestore | owner may delete |
+| 7 | Delete the round history, `users/<uid>/events` and `users/<uid>/dailyCompletions` (a listing, then batches of 400 deletes) | owner may delete them only once `users/<uid>` no longer exists, hence after step 6; a rules rejection is skipped so that rules without that clause cannot trap the account |
+| 8 | Delete the Firebase Authentication user | none (the rules need the session in 1 to 7, so it goes last) |
+
+The group id is read from `users/<uid>` (step 1), which is why that document goes after it. Leaving
+the group removes exactly one entry, the caller's own, because that is all the rules allow a member
+to do. If step 8
+fails after 1 to 7 (offline, or Firebase still wants a recent sign-in), the data is gone and the
+account is not: the dialog says so and confirming again re-authenticates and finishes.
+
+What is **kept**, and why (also stated in `docs/account-deletion.html`):
+
+- **A leader's uid in the group id**: if the leader deletes the account while others remain, the group
+  stays (a group is never dissolved under its members) and its key keeps the uid, a random Firebase
+  id, until the last member leaves and the empty group is deleted.
+- **Analytics and Crashlytics** data, kept under Google's retention; and the device preferences
+  (volume, contrast, language) and downloaded questions, which are not part of the account.
+
+Rollout: deploy the rules before the app release as usual. Step 5 needs `surveys/{uid}` to allow
+`delete: if isOwner(uid)` (it was `if false`), and step 7 needs the `events` and `dailyCompletions`
+delete clause of the points rules (`!exists(users/<uid>)`). Without the first, the deletion fails at
+step 5 for everyone; without the second it skips step 7 and leaves the history orphaned. Step 6 needs
+the owner to be able to delete `users/<uid>`.
+
+Without the app, deletion is requested by email (contact in `SECURITY.md`), as written on
+`docs/account-deletion.html`. That page is plain static HTML in `docs/`; it becomes public when
+GitHub Pages is enabled for the repository (source: branch `main`, folder `/docs`), at
+`https://sebas1705.github.io/YouKnow/account-deletion.html`. Pages is not enabled today, and
+`firebase.json` hosting is unused, so until then the page is only readable in the repository.
 
 ## Other services
 

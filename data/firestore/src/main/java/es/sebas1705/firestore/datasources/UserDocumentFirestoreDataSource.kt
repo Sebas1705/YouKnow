@@ -1,7 +1,10 @@
 package es.sebas1705.firestore.datasources
 
 import com.google.firebase.firestore.FieldValue
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.ListenerRegistration
 import es.sebas1705.analytics.datasources.LogEventDataSource
 import es.sebas1705.common.classes.TaskFlow
@@ -330,6 +333,25 @@ class UserDocumentFirestoreDataSource @Inject constructor(
     )
 
     /**
+     * Get the id of the group a user belongs to, read from the raw document so that a profile the
+     * mapper cannot map (an old or hand-edited one) never blocks leaving the group.
+     *
+     * @param firebaseId [String]: Id of the user
+     *
+     * @return [DataFlow]<[String]?>: Flow with the group id, or `null` when the user has no group or
+     * no profile document.
+     *
+     * @since 1.6.0
+     * @author Sebas1705 11/11/2026
+     */
+    fun getUserGroupId(
+        firebaseId: String
+    ): DataFlow<String?> = taskFlow.taskFlowProducer(
+        taskAction = { usersReference.document(firebaseId).get() },
+        onSuccessListener = { DataState.Success(it.getString(SettingsFS.USERS_GROUP_FIELD)) }
+    )
+
+    /**
      * Delete the data of a user
      *
      * @param firebaseId [String]: Id of the user to delete the data
@@ -344,6 +366,46 @@ class UserDocumentFirestoreDataSource @Inject constructor(
     ): DataEmptyFlow = taskFlow.taskFlowProducer(
         taskAction = { usersReference.document(firebaseId).delete() },
         onSuccessListener = { DataState.EmptySuccess }
+    )
+
+    /**
+     * Delete the round history of a user: the documents of `users/{uid}/events` and
+     * `users/{uid}/dailyCompletions`. Deleting a document does not delete its subcollections, so
+     * they outlive the profile; the security rules only let their owner delete them once the
+     * profile is gone, so run this after [deleteDataUser]. A user with no history succeeds.
+     *
+     * A rules rejection comes back as [ErrorDataType.FORBIDDEN]: it means the deployed rules do not
+     * cover these collections (yet), which callers may tolerate.
+     *
+     * @param firebaseId [String]: Id of the user to delete the history of
+     *
+     * @return [DataEmptyFlow]: Flow with the response of the operation
+     *
+     * @since 1.6.0
+     */
+    fun deleteRoundHistoryOfUser(
+        firebaseId: String
+    ): DataEmptyFlow = taskFlow.taskFlowProducer(
+        taskAction = {
+            val user = usersReference.document(firebaseId)
+            Tasks.whenAllSuccess<QuerySnapshot>(
+                user.collection(SettingsFS.EVENTS_COLLECTION_NAME).get(),
+                user.collection(SettingsFS.DAILY_COMPLETIONS_COLLECTION_NAME).get()
+            ).continueWithTask { listing ->
+                // A batch holds up to 500 writes.
+                val batches = listing.result
+                    .flatMap { snapshot -> snapshot.documents.map { it.reference } }
+                    .chunked(DELETE_BATCH_SIZE)
+                    .map { chunk -> firestore.batch().apply { chunk.forEach(::delete) }.commit() }
+                Tasks.whenAll(batches)
+            }
+        },
+        onSuccessListener = { DataState.EmptySuccess },
+        failureType = { exception ->
+            if ((exception as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED)
+                ErrorDataType.FORBIDDEN
+            else ErrorDataType.BAD_REQUEST
+        }
     )
 
     //Listeners:
@@ -385,3 +447,6 @@ class UserDocumentFirestoreDataSource @Inject constructor(
         logEventDataSource.logError(this.javaClass.kotlin, message)
     }
 }
+
+/** Writes per batch when deleting a history: Firestore allows 500 per batch. */
+private const val DELETE_BATCH_SIZE = 400
