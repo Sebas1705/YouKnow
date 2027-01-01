@@ -14,16 +14,14 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
  * @author Sebas1705 01/03/2025
  */
 internal fun Project.configureKotlinAndroid(
-    commonExtension: CommonExtension<*, *, *, *, *, *>,
+    commonExtension: CommonExtension,
 ) {
     commonExtension.apply {
-        compileSdk = 36
+        compileSdk = 37
 
-        defaultConfig {
-            minSdk = 30
-        }
+        defaultConfig.minSdk = 30
 
-        compileOptions {
+        compileOptions.apply {
             // Align Java compatibility with Java 17 (LTS)
             // As specified in AGENTS.md for broader compatibility
             sourceCompatibility = JavaVersion.VERSION_17
