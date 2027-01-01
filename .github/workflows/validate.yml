@@ -1,7 +1,7 @@
 name: Validation Pipeline
 on:
   push:
-    branches: [ main, develop, ci/self-hosted-gradle-cache ]
+    branches: [ main, develop ]
   pull_request:
     branches: [ main, develop ]
 concurrency:
