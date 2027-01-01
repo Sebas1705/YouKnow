@@ -79,7 +79,7 @@ app already failed before these rules.
 
 ### Test and deploy
 
-The rules are tested against the emulators (Java 21 on the PATH):
+The rules are tested against the emulators (Java 25 on the PATH, required by firebase-tools 16):
 
 ```bash
 cd firebase/rules-test
