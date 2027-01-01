@@ -55,7 +55,7 @@ enum class CoreFlavor(
  * @author Sebas1705 01/03/2025
  */
 fun configureFlavors(
-    commonExtension: CommonExtension<*, *, *, *, *, *>,
+    commonExtension: CommonExtension,
     rootDir: File = File("."),
     flavorConfigurationBlock : ProductFlavor.(flavor : CoreFlavor) -> Unit = {}
 ) {
