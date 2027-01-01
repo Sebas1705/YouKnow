@@ -82,6 +82,10 @@ A small `pick-runner` job (always GitHub-hosted) decides:
 - Light jobs (label gate, label sync, dependency report, security, Firebase rules tests) stay GitHub-hosted.
 - Setup of the runner itself lives in Sebas1705/ci-runner.
 
+On the PC the `setup-gradle` cache is disabled, in `validate.yml` and in `.github/actions/build-release-apk`. The PC keeps its Gradle home between jobs, so the
+cache is never restored there, yet saving it deletes the downloaded jars from that home, and Maven Central answers the
+repeated downloads with HTTP 429. Any new `setup-gradle` step that can run on the PC needs the same setting.
+
 ## One-time setup
 
 1. **Doppler**: project `youknow` with configs `dev` and `prd`, holding the secrets above. Create a
