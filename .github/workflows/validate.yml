@@ -108,8 +108,12 @@ jobs:
         uses: actions/checkout@v7
       - name: Validate Gradle Wrapper
         uses: gradle/actions/wrapper-validation@v6
+      # Off on the PC runner: its Gradle home persists, so the cache is never restored there, yet saving it deletes
+      # the downloaded jars. The repeated downloads end in HTTP 429 from Maven Central.
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: ${{ runner.environment == 'self-hosted' }}
       - name: Set up JDK 21
         uses: actions/setup-java@v6
         with:
@@ -173,6 +177,8 @@ jobs:
         uses: gradle/actions/wrapper-validation@v6
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: ${{ runner.environment == 'self-hosted' }}
       - name: Set up JDK 21
         uses: actions/setup-java@v6
         with:
@@ -213,6 +219,8 @@ jobs:
         uses: gradle/actions/wrapper-validation@v6
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-disabled: ${{ runner.environment == 'self-hosted' }}
       - name: Set up JDK 21
         uses: actions/setup-java@v6
         with:
