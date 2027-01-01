@@ -94,7 +94,7 @@ the emulators; what they enforce, and what they cannot, is in [docs/FIREBASE.md]
 3. Test:
    ```bash
    ./gradlew testDebugUnitTest detekt
-   cd firebase/rules-test && npm ci && npm test   # security rules, on the emulators (needs Java 21)
+   cd firebase/rules-test && npm ci && npm test   # security rules, on the emulators (needs Java 25)
    ```
 
 ### Environment profiles
